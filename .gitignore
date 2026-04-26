@@ -1,0 +1,13 @@
+.vscode/
+
+project/iar/Debug_m7_0/
+project/iar/Debug_m7_1/
+project/iar/settings/
+
+project/iar/project_config/.eide/
+project/iar/project_config/.settings/
+project/iar/project_config/.vscode/
+project/iar/project_config/build/
+project/iar/project_config/Debug_m7_0/
+project/iar/project_config/Debug_m7_1/
+project/iar/project_config/settings/
