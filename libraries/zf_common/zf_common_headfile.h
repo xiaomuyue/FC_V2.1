@@ -116,6 +116,8 @@
 #include "display_S_core.h"
 #include "UART_receiver.h"
 #include "UART_sender.h"
+#include "UART_receiver_2.h"
+#include "UART_sender_2.h"
 //=====================================================�û���=======================================================
 
 

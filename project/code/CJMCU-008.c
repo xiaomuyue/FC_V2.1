@@ -1,204 +1,204 @@
-#include "zf_common_debug.h"
-#include "zf_driver_delay.h"
-#include "zf_driver_spi.h"
-#include "zf_driver_gpio.h"
-#include "zf_driver_soft_iic.h"
-#include "zf_device_config.h"
-#include "CJMCU-008.h"
-
-
-// È«¾Ö±äÁ¿¶¨Òå
-int16 hscdtd008a_mag_x = 0;
-int16 hscdtd008a_mag_y = 0;
-int16 hscdtd008a_mag_z = 0;
-int16 hscdtd008a_temp = 0;
-float hscdtd008a_mag_x_uT = 0.0f;
-float hscdtd008a_mag_y_uT = 0.0f;
-float hscdtd008a_mag_z_uT = 0.0f;
-float hscdtd008a_temp_c = 0.0f;
-
-
-// Èí¼þI2C¾ä±ú
-static soft_iic_info_struct hscdtd008a_iic_struct;
-
-// Èí¼þI2C¶ÁÐ´ºê¶¨Òå
-#define hscdtd008a_write_reg(reg, data)    soft_iic_write_8bit_register(&hscdtd008a_iic_struct, reg, data)
-#define hscdtd008a_read_reg(reg)           soft_iic_read_8bit_register(&hscdtd008a_iic_struct, reg)
-#define hscdtd008a_read_regs(reg, buf, len) soft_iic_read_8bit_registers(&hscdtd008a_iic_struct, reg, buf, len)
-
-static uint8 hscdtd008a_mag_data_valid(uint8 stat)
-{
-    if(0u == (stat & HSCDTD008A_STAT_DRDY_MASK))
-    {
-        return 0u;
-    }
-
-    // DOR/FFU are not treated as fatal here; the current OUT registers still hold the newest sample.
-    // Keep only the DRDY gate in the helper so hscdtd008a_get_mag can drain and use the sample.
-
-
-
-    return 1u;
-}
-
-
-static uint8 hscdtd008a_self_check(void)
-{
-    uint8 dev_id = 0;
-    uint16 timeout = 0;
-    do {
-        if (HSCDTD008A_TIMEOUT_COUNT < timeout++) {
-            zf_log(0, "HSCDTD008A self check timeout.");
-            return 1; 
-        }
-        dev_id = hscdtd008a_read_reg(HSCDTD008A_REG_WIA);
-        system_delay_ms(1);
-    } while (dev_id != 0x49); // Éè±¸ID¹Ì¶¨Îª0x49£¨Êý¾ÝÊÖ²á¶¨Òå£©
-    return 0; // ×Ô¼ì³É¹¦
-}
-
-/**
- * @brief ³õÊ¼»¯HSCDTD008A´«¸ÐÆ÷
- * @return uint8£º0=³É¹¦£¬1=Ê§°Ü
- */
-uint8 hscdtd008a_init(void)
-{
-    uint8 return_state = 0;
-    system_delay_ms(20); // µÈ´ý´«¸ÐÆ÷ÉÏµçÎÈ¶¨
-
-
-    // ³õÊ¼»¯Èí¼þI2C
-    soft_iic_init(&hscdtd008a_iic_struct, HSCDTD008A_DEV_ADDR >> 1,
-                  HSCDTD008A_SOFT_IIC_DELAY, HSCDTD008A_SCL_PIN, HSCDTD008A_SDA_PIN);
-
-
-    do {
-        
-        if (hscdtd008a_self_check()) {
-            zf_log(0, "HSCDTD008A self check error.");
-            return_state = 1;
-            break;
-        }
-
-        
-        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x80); 
-        system_delay_ms(5); 
-
-        
-        uint8 ctrl1_val = 0x80; 
-        ctrl1_val |= (HSCDTD008A_ODR_DEFAULT << 3); 
-        ctrl1_val |= 0x00; 
-        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, ctrl1_val);
-
-
-        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL2, 0x0C); 
-
-        
-        uint8 ctrl4_val = 0x00;
-        ctrl4_val |= (HSCDTD008A_RES_DEFAULT << 4); 
-        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL4, ctrl4_val);
-
-      
-        uint8 stat = hscdtd008a_read_reg(HSCDTD008A_REG_STAT);
-        if ((stat & 0x40) != 0) { 
-            zf_log(0, "HSCDTD008A init config error.");
-            return_state = 1;
-            break;
-        }
-
-        system_delay_ms(10);
-    
-    } while (0);
-
-    return return_state;
-}
-
-/**
- * @brief Get magnetic xyz sample and validate status/data frame
- * @return uint8: 1 = valid fresh sample, 0 = invalid or stale sample
- */
-uint8 hscdtd008a_get_mag(void)
-{
-    uint8 stat = 0;
-    uint8 buf[6] = {0};
-
-    stat = hscdtd008a_read_reg(HSCDTD008A_REG_STAT);
-    if(!hscdtd008a_mag_data_valid(stat))
-    {
-        if(0u != (stat & (HSCDTD008A_STAT_DOR_MASK | HSCDTD008A_STAT_FFU_MASK)))
-        {
-            hscdtd008a_read_regs(HSCDTD008A_REG_OUTX_LSB, buf, 6);
-        }
-        return 0u;
-    }
-
-    hscdtd008a_read_regs(HSCDTD008A_REG_OUTX_LSB, buf, 6);
-
-    hscdtd008a_mag_x = (int16)(((uint16)buf[1] << 8) | buf[0]);
-    hscdtd008a_mag_y = (int16)(((uint16)buf[3] << 8) | buf[2]);
-    hscdtd008a_mag_z = (int16)(((uint16)buf[5] << 8) | buf[4]);
-
-    if((0 == hscdtd008a_mag_x) && (0 == hscdtd008a_mag_y) && (0 == hscdtd008a_mag_z))
-    {
-        return 0u;
-    }
-
-    hscdtd008a_mag_x_uT = hscdtd008a_mag_transition(hscdtd008a_mag_x);
-    hscdtd008a_mag_y_uT = hscdtd008a_mag_transition(hscdtd008a_mag_y);
-    hscdtd008a_mag_z_uT = hscdtd008a_mag_transition(hscdtd008a_mag_z);
-    return 1u;
-}
-
-/**
- * @brief »ñÈ¡ÎÂ¶ÈÊý¾Ý£¨Ô­Ê¼Öµ+ÎïÀíÖµ£©
- */
-void hscdtd008a_get_temp(void)
-{
-
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x81); 
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x02); 
-    system_delay_ms(1); 
-
-    hscdtd008a_temp = (int16)hscdtd008a_read_reg(HSCDTD008A_REG_TEMP);
-    hscdtd008a_temp_c = hscdtd008a_temp_transition(hscdtd008a_temp);
-
-    
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x80); 
-}
-
-/**
- * @brief ´«¸ÐÆ÷×Ô¼ì£¨Íâ²¿µ÷ÓÃ£©
- * @return uint8£º0=³É¹¦£¬1=Ê§°Ü
- */
-uint8 hscdtd008a_self_test(void)
-{
-    uint8 stb_val = 0;
-  
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x10); 
-    system_delay_ms(1);
-  
-    stb_val = hscdtd008a_read_reg(HSCDTD008A_REG_STB);
-    if (stb_val != 0xAA) {
-        zf_log(0, "HSCDTD008A self test failed.");
-        return 1;
-    }
-
-    stb_val = hscdtd008a_read_reg(HSCDTD008A_REG_STB);
-    return (stb_val == 0x55) ? 0 : 1;
-}
-
-/**
- * @brief Æ«ÒÆÐ£×¼£¨ForceÄ£Ê½ÏÂ×Ô¶¯Ð£×¼£©
- */
-void hscdtd008a_offset_calibrate(void)
-{
-
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x81); 
-    system_delay_ms(1);
-
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x01);
-    system_delay_ms(5); 
-
-    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x80);
-    zf_log(0, "HSCDTD008A offset calibrate done.");
-}
+#include "zf_common_debug.h"
+#include "zf_driver_delay.h"
+#include "zf_driver_spi.h"
+#include "zf_driver_gpio.h"
+#include "zf_driver_soft_iic.h"
+#include "zf_device_config.h"
+#include "CJMCU-008.h"
+
+
+// å…¨å±€å˜é‡å®šä¹‰
+int16 hscdtd008a_mag_x = 0;
+int16 hscdtd008a_mag_y = 0;
+int16 hscdtd008a_mag_z = 0;
+int16 hscdtd008a_temp = 0;
+float hscdtd008a_mag_x_uT = 0.0f;
+float hscdtd008a_mag_y_uT = 0.0f;
+float hscdtd008a_mag_z_uT = 0.0f;
+float hscdtd008a_temp_c = 0.0f;
+
+
+// è½¯ä»¶I2Cå¥æŸ„
+static soft_iic_info_struct hscdtd008a_iic_struct;
+
+// è½¯ä»¶I2Cè¯»å†™å®å®šä¹‰
+#define hscdtd008a_write_reg(reg, data)    soft_iic_write_8bit_register(&hscdtd008a_iic_struct, reg, data)
+#define hscdtd008a_read_reg(reg)           soft_iic_read_8bit_register(&hscdtd008a_iic_struct, reg)
+#define hscdtd008a_read_regs(reg, buf, len) soft_iic_read_8bit_registers(&hscdtd008a_iic_struct, reg, buf, len)
+
+static uint8 hscdtd008a_mag_data_valid(uint8 stat)
+{
+    if(0u == (stat & HSCDTD008A_STAT_DRDY_MASK))
+    {
+        return 0u;
+    }
+
+    // DOR/FFU are not treated as fatal here; the current OUT registers still hold the newest sample.
+    // Keep only the DRDY gate in the helper so hscdtd008a_get_mag can drain and use the sample.
+
+
+
+    return 1u;
+}
+
+
+static uint8 hscdtd008a_self_check(void)
+{
+    uint8 dev_id = 0;
+    uint16 timeout = 0;
+    do {
+        if (HSCDTD008A_TIMEOUT_COUNT < timeout++) {
+            zf_log(0, "HSCDTD008A self check timeout.");
+            return 1; 
+        }
+        dev_id = hscdtd008a_read_reg(HSCDTD008A_REG_WIA);
+        system_delay_ms(1);
+    } while (dev_id != 0x49); // è®¾å¤‡IDå›ºå®šä¸º0x49ï¼ˆæ•°æ®æ‰‹å†Œå®šä¹‰ï¼‰
+    return 0; // è‡ªæ£€æˆåŠŸ
+}
+
+/**
+ * @brief åˆå§‹åŒ–HSCDTD008Aä¼ æ„Ÿå™¨
+ * @return uint8ï¼š0=æˆåŠŸï¼Œ1=å¤±è´¥
+ */
+uint8 hscdtd008a_init(void)
+{
+    uint8 return_state = 0;
+    system_delay_ms(20); // ç­‰å¾…ä¼ æ„Ÿå™¨ä¸Šç”µç¨³å®š
+
+
+    // åˆå§‹åŒ–è½¯ä»¶I2C
+    soft_iic_init(&hscdtd008a_iic_struct, HSCDTD008A_DEV_ADDR >> 1,
+                  HSCDTD008A_SOFT_IIC_DELAY, HSCDTD008A_SCL_PIN, HSCDTD008A_SDA_PIN);
+
+
+    do {
+        
+        if (hscdtd008a_self_check()) {
+            zf_log(0, "HSCDTD008A self check error.");
+            return_state = 1;
+            break;
+        }
+
+        
+        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x80); 
+        system_delay_ms(5); 
+
+        
+        uint8 ctrl1_val = 0x80; 
+        ctrl1_val |= (HSCDTD008A_ODR_DEFAULT << 3); 
+        ctrl1_val |= 0x00; 
+        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, ctrl1_val);
+
+
+        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL2, 0x0C); 
+
+        
+        uint8 ctrl4_val = 0x00;
+        ctrl4_val |= (HSCDTD008A_RES_DEFAULT << 4); 
+        hscdtd008a_write_reg(HSCDTD008A_REG_CTRL4, ctrl4_val);
+
+      
+        uint8 stat = hscdtd008a_read_reg(HSCDTD008A_REG_STAT);
+        if ((stat & 0x40) != 0) { 
+            zf_log(0, "HSCDTD008A init config error.");
+            return_state = 1;
+            break;
+        }
+
+        system_delay_ms(10);
+    
+    } while (0);
+
+    return return_state;
+}
+
+/**
+ * @brief Get magnetic xyz sample and validate status/data frame
+ * @return uint8: 1 = valid fresh sample, 0 = invalid or stale sample
+ */
+uint8 hscdtd008a_get_mag(void)
+{
+    uint8 stat = 0;
+    uint8 buf[6] = {0};
+
+    stat = hscdtd008a_read_reg(HSCDTD008A_REG_STAT);
+    if(!hscdtd008a_mag_data_valid(stat))
+    {
+        if(0u != (stat & (HSCDTD008A_STAT_DOR_MASK | HSCDTD008A_STAT_FFU_MASK)))
+        {
+            hscdtd008a_read_regs(HSCDTD008A_REG_OUTX_LSB, buf, 6);
+        }
+        return 0u;
+    }
+
+    hscdtd008a_read_regs(HSCDTD008A_REG_OUTX_LSB, buf, 6);
+
+    hscdtd008a_mag_x = (int16)(((uint16)buf[1] << 8) | buf[0]);
+    hscdtd008a_mag_y = (int16)(((uint16)buf[3] << 8) | buf[2]);
+    hscdtd008a_mag_z = (int16)(((uint16)buf[5] << 8) | buf[4]);
+
+    if((0 == hscdtd008a_mag_x) && (0 == hscdtd008a_mag_y) && (0 == hscdtd008a_mag_z))
+    {
+        return 0u;
+    }
+
+    hscdtd008a_mag_x_uT = hscdtd008a_mag_transition(hscdtd008a_mag_x);
+    hscdtd008a_mag_y_uT = hscdtd008a_mag_transition(hscdtd008a_mag_y);
+    hscdtd008a_mag_z_uT = hscdtd008a_mag_transition(hscdtd008a_mag_z);
+    return 1u;
+}
+
+/**
+ * @brief èŽ·å–æ¸©åº¦æ•°æ®ï¼ˆåŽŸå§‹å€¼+ç‰©ç†å€¼ï¼‰
+ */
+void hscdtd008a_get_temp(void)
+{
+
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x81); 
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x02); 
+    system_delay_ms(1); 
+
+    hscdtd008a_temp = (int16)hscdtd008a_read_reg(HSCDTD008A_REG_TEMP);
+    hscdtd008a_temp_c = hscdtd008a_temp_transition(hscdtd008a_temp);
+
+    
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x80); 
+}
+
+/**
+ * @brief ä¼ æ„Ÿå™¨è‡ªæ£€ï¼ˆå¤–éƒ¨è°ƒç”¨ï¼‰
+ * @return uint8ï¼š0=æˆåŠŸï¼Œ1=å¤±è´¥
+ */
+uint8 hscdtd008a_self_test(void)
+{
+    uint8 stb_val = 0;
+  
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x10); 
+    system_delay_ms(1);
+  
+    stb_val = hscdtd008a_read_reg(HSCDTD008A_REG_STB);
+    if (stb_val != 0xAA) {
+        zf_log(0, "HSCDTD008A self test failed.");
+        return 1;
+    }
+
+    stb_val = hscdtd008a_read_reg(HSCDTD008A_REG_STB);
+    return (stb_val == 0x55) ? 0 : 1;
+}
+
+/**
+ * @brief åç§»æ ¡å‡†ï¼ˆForceæ¨¡å¼ä¸‹è‡ªåŠ¨æ ¡å‡†ï¼‰
+ */
+void hscdtd008a_offset_calibrate(void)
+{
+
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x81); 
+    system_delay_ms(1);
+
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL3, 0x01);
+    system_delay_ms(5); 
+
+    hscdtd008a_write_reg(HSCDTD008A_REG_CTRL1, 0x80);
+    zf_log(0, "HSCDTD008A offset calibrate done.");
+}

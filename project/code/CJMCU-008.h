@@ -1,83 +1,83 @@
-
-#ifndef CODE_CJMCU_008_H_
-#define CODE_CJMCU_008_H_
-
-#include "zf_common_typedef.h"
-
-
-// Èí¼þI2CÅäÖÃ
-#define HSCDTD008A_SOFT_IIC_DELAY       (59)                
-#define HSCDTD008A_SCL_PIN              (P14_4)          
-#define HSCDTD008A_SDA_PIN              (P14_5)           
-
-
-// Éè±¸µØÖ·£¨Êý¾ÝÊÖ²á¹Ì¶¨7Î»µØÖ·£º0001100 ¡ú 0x0C£¬×óÒÆ1Î»ºóÎª0x18£©
-#define HSCDTD008A_DEV_ADDR             (0x0C << 1)         // I2C´Ó»úµØÖ·£¨¶ÁÐ´Î»×Ô¶¯Æ´½Ó£©
-#define HSCDTD008A_TIMEOUT_COUNT        (0x00FF)            // Í¨ÐÅ³¬Ê±¼ÆÊý
-
-
-#define HSCDTD008A_REG_WIA              (0x0F)              // Éè±¸ID¼Ä´æÆ÷£¨Ä¬ÈÏÖµ0x49£©
-#define HSCDTD008A_REG_STB              (0x0C)              // ×Ô¼ìÏìÓ¦¼Ä´æÆ÷£¨Ä¬ÈÏÖµ0x55£©
-#define HSCDTD008A_REG_STAT             (0x18)              // ×´Ì¬¼Ä´æÆ÷£¨DRDYµÈ±êÖ¾£©
-#define HSCDTD008A_STAT_DRDY_MASK       (0x40)              // STAT[6]: new data ready
-#define HSCDTD008A_STAT_DOR_MASK        (0x20)              // STAT[5]: data overrun
-#define HSCDTD008A_STAT_FFU_MASK        (0x04)              // STAT[2]: FIFO full flag
-#define HSCDTD008A_REG_OUTX_LSB         (0x10)              // XÖáµØ´ÅÊý¾ÝµÍ8Î»
-#define HSCDTD008A_REG_OUTX_MSB         (0x11)              // XÖáµØ´ÅÊý¾Ý¸ß8Î»
-#define HSCDTD008A_REG_OUTY_LSB         (0x12)              // YÖáµØ´ÅÊý¾ÝµÍ8Î»
-#define HSCDTD008A_REG_OUTY_MSB         (0x13)              // YÖáµØ´ÅÊý¾Ý¸ß8Î»
-#define HSCDTD008A_REG_OUTZ_LSB         (0x14)              // ZÖáµØ´ÅÊý¾ÝµÍ8Î»
-#define HSCDTD008A_REG_OUTZ_MSB         (0x15)              // ZÖáµØ´ÅÊý¾Ý¸ß8Î»
-#define HSCDTD008A_REG_CTRL1            (0x1B)              // ¿ØÖÆ¼Ä´æÆ÷1£¨µçÔ´Ä£Ê½¡¢²ÉÑùÂÊ£©
-#define HSCDTD008A_REG_CTRL2            (0x1C)              // ¿ØÖÆ¼Ä´æÆ÷2£¨DRDY¡¢FIFOÅäÖÃ£©
-#define HSCDTD008A_REG_CTRL3            (0x1D)              // ¿ØÖÆ¼Ä´æÆ÷3£¨¸´Î»¡¢×Ô¼ì¡¢Ð£×¼£©
-#define HSCDTD008A_REG_CTRL4            (0x1E)              // ¿ØÖÆ¼Ä´æÆ÷4£¨Êý¾Ý¾«¶È£©
-#define HSCDTD008A_REG_TEMP             (0x31)              // ÎÂ¶ÈÊý¾Ý¼Ä´æÆ÷
-#define HSCDTD008A_REG_OFFX_LSB         (0x20)              // XÖáÆ«ÒÆ²¹³¥µÍ8Î»
-#define HSCDTD008A_REG_OFFX_MSB         (0x21)              // XÖáÆ«ÒÆ²¹³¥¸ß8Î»
-#define HSCDTD008A_REG_OFFY_LSB         (0x22)              // YÖáÆ«ÒÆ²¹³¥µÍ8Î»
-#define HSCDTD008A_REG_OFFY_MSB         (0x23)              // YÖáÆ«ÒÆ²¹³¥¸ß8Î»
-#define HSCDTD008A_REG_OFFZ_LSB         (0x24)              // ZÖáÆ«ÒÆ²¹³¥µÍ8Î»
-#define HSCDTD008A_REG_OFFZ_MSB         (0x25)              // ZÖáÆ«ÒÆ²¹³¥¸ß8Î»
-
-
-typedef enum {
-    HSCDTD008A_RES_14BIT = 0,          // 14Î»ÓÐ·ûºÅ£¨-8192~+8191£©
-    HSCDTD008A_RES_15BIT = 1           // 15Î»ÓÐ·ûºÅ£¨-16384~+16383£©
-} hscdtd008a_resolution_enum;
-
-
-typedef enum {
-    HSCDTD008A_ODR_0P5HZ = 0x00,       // 0.5Hz
-    HSCDTD008A_ODR_10HZ  = 0x01,       // 10Hz
-    HSCDTD008A_ODR_20HZ  = 0x02,       // 20Hz
-    HSCDTD008A_ODR_100HZ = 0x03        // 100Hz
-} hscdtd008a_odr_enum;
-
-
-#define HSCDTD008A_RES_DEFAULT          (HSCDTD008A_RES_14BIT)
-#define HSCDTD008A_ODR_DEFAULT          (HSCDTD008A_ODR_20HZ)
-#define HSCDTD008A_SENSITIVITY          (0.150f)           
-
-// È«¾Ö±äÁ¿ÉùÃ÷
-extern int16 hscdtd008a_mag_x;         // XÖáµØ´ÅÔ­Ê¼Êý¾Ý
-extern int16 hscdtd008a_mag_y;         // YÖáµØ´ÅÔ­Ê¼Êý¾Ý
-extern int16 hscdtd008a_mag_z;         // ZÖáµØ´ÅÔ­Ê¼Êý¾Ý
-extern int16 hscdtd008a_temp;          // ÎÂ¶ÈÔ­Ê¼Êý¾Ý£¨µ¥Î»£º¡æ£©
-extern float hscdtd008a_mag_x_uT;      // XÖáµØ´ÅÎïÀíÖµ£¨µ¥Î»£º¦ÌT£©
-extern float hscdtd008a_mag_y_uT;      // YÖáµØ´ÅÎïÀíÖµ£¨µ¥Î»£º¦ÌT£©
-extern float hscdtd008a_mag_z_uT;      // ZÖáµØ´ÅÎïÀíÖµ£¨µ¥Î»£º¦ÌT£©
-extern float hscdtd008a_temp_c;        // ÎÂ¶ÈÎïÀíÖµ£¨µ¥Î»£º¡æ£©
-
-// »ù´¡º¯ÊýÉùÃ÷
-uint8 hscdtd008a_init(void);                    // ³õÊ¼»¯´«¸ÐÆ÷
-uint8 hscdtd008a_get_mag(void);                 // »ñÈ¡ÈýÖáµØ´ÅÊý¾Ý
-void hscdtd008a_get_temp(void);                // »ñÈ¡ÎÂ¶ÈÊý¾Ý
-uint8 hscdtd008a_self_test(void);              // ´«¸ÐÆ÷×Ô¼ì
-void hscdtd008a_offset_calibrate(void);         // Æ«ÒÆÐ£×¼£¨ForceÄ£Ê½ÏÂ£©
-
-// ÍØÕ¹º¯Êýºê¶¨Òå£¨ÎïÀíÖµ×ª»»£©
-#define hscdtd008a_mag_transition(mag_val)  ((float)(mag_val) * HSCDTD008A_SENSITIVITY)
-#define hscdtd008a_temp_transition(temp_val) ((float)(temp_val))  
-
-#endif /* CODE_CJMCU_008_H_ */
+
+#ifndef CODE_CJMCU_008_H_
+#define CODE_CJMCU_008_H_
+
+#include "zf_common_typedef.h"
+
+
+// è½¯ä»¶I2Cé…ç½®
+#define HSCDTD008A_SOFT_IIC_DELAY       (59)                
+#define HSCDTD008A_SCL_PIN              (P14_4)          
+#define HSCDTD008A_SDA_PIN              (P14_5)           
+
+
+// è®¾å¤‡åœ°å€ï¼ˆæ•°æ®æ‰‹å†Œå›ºå®š7ä½åœ°å€ï¼š0001100 â†’ 0x0Cï¼Œå·¦ç§»1ä½åŽä¸º0x18ï¼‰
+#define HSCDTD008A_DEV_ADDR             (0x0C << 1)         // I2Cä»Žæœºåœ°å€ï¼ˆè¯»å†™ä½è‡ªåŠ¨æ‹¼æŽ¥ï¼‰
+#define HSCDTD008A_TIMEOUT_COUNT        (0x00FF)            // é€šä¿¡è¶…æ—¶è®¡æ•°
+
+
+#define HSCDTD008A_REG_WIA              (0x0F)              // è®¾å¤‡IDå¯„å­˜å™¨ï¼ˆé»˜è®¤å€¼0x49ï¼‰
+#define HSCDTD008A_REG_STB              (0x0C)              // è‡ªæ£€å“åº”å¯„å­˜å™¨ï¼ˆé»˜è®¤å€¼0x55ï¼‰
+#define HSCDTD008A_REG_STAT             (0x18)              // çŠ¶æ€å¯„å­˜å™¨ï¼ˆDRDYç­‰æ ‡å¿—ï¼‰
+#define HSCDTD008A_STAT_DRDY_MASK       (0x40)              // STAT[6]: new data ready
+#define HSCDTD008A_STAT_DOR_MASK        (0x20)              // STAT[5]: data overrun
+#define HSCDTD008A_STAT_FFU_MASK        (0x04)              // STAT[2]: FIFO full flag
+#define HSCDTD008A_REG_OUTX_LSB         (0x10)              // Xè½´åœ°ç£æ•°æ®ä½Ž8ä½
+#define HSCDTD008A_REG_OUTX_MSB         (0x11)              // Xè½´åœ°ç£æ•°æ®é«˜8ä½
+#define HSCDTD008A_REG_OUTY_LSB         (0x12)              // Yè½´åœ°ç£æ•°æ®ä½Ž8ä½
+#define HSCDTD008A_REG_OUTY_MSB         (0x13)              // Yè½´åœ°ç£æ•°æ®é«˜8ä½
+#define HSCDTD008A_REG_OUTZ_LSB         (0x14)              // Zè½´åœ°ç£æ•°æ®ä½Ž8ä½
+#define HSCDTD008A_REG_OUTZ_MSB         (0x15)              // Zè½´åœ°ç£æ•°æ®é«˜8ä½
+#define HSCDTD008A_REG_CTRL1            (0x1B)              // æŽ§åˆ¶å¯„å­˜å™¨1ï¼ˆç”µæºæ¨¡å¼ã€é‡‡æ ·çŽ‡ï¼‰
+#define HSCDTD008A_REG_CTRL2            (0x1C)              // æŽ§åˆ¶å¯„å­˜å™¨2ï¼ˆDRDYã€FIFOé…ç½®ï¼‰
+#define HSCDTD008A_REG_CTRL3            (0x1D)              // æŽ§åˆ¶å¯„å­˜å™¨3ï¼ˆå¤ä½ã€è‡ªæ£€ã€æ ¡å‡†ï¼‰
+#define HSCDTD008A_REG_CTRL4            (0x1E)              // æŽ§åˆ¶å¯„å­˜å™¨4ï¼ˆæ•°æ®ç²¾åº¦ï¼‰
+#define HSCDTD008A_REG_TEMP             (0x31)              // æ¸©åº¦æ•°æ®å¯„å­˜å™¨
+#define HSCDTD008A_REG_OFFX_LSB         (0x20)              // Xè½´åç§»è¡¥å¿ä½Ž8ä½
+#define HSCDTD008A_REG_OFFX_MSB         (0x21)              // Xè½´åç§»è¡¥å¿é«˜8ä½
+#define HSCDTD008A_REG_OFFY_LSB         (0x22)              // Yè½´åç§»è¡¥å¿ä½Ž8ä½
+#define HSCDTD008A_REG_OFFY_MSB         (0x23)              // Yè½´åç§»è¡¥å¿é«˜8ä½
+#define HSCDTD008A_REG_OFFZ_LSB         (0x24)              // Zè½´åç§»è¡¥å¿ä½Ž8ä½
+#define HSCDTD008A_REG_OFFZ_MSB         (0x25)              // Zè½´åç§»è¡¥å¿é«˜8ä½
+
+
+typedef enum {
+    HSCDTD008A_RES_14BIT = 0,          // 14ä½æœ‰ç¬¦å·ï¼ˆ-8192~+8191ï¼‰
+    HSCDTD008A_RES_15BIT = 1           // 15ä½æœ‰ç¬¦å·ï¼ˆ-16384~+16383ï¼‰
+} hscdtd008a_resolution_enum;
+
+
+typedef enum {
+    HSCDTD008A_ODR_0P5HZ = 0x00,       // 0.5Hz
+    HSCDTD008A_ODR_10HZ  = 0x01,       // 10Hz
+    HSCDTD008A_ODR_20HZ  = 0x02,       // 20Hz
+    HSCDTD008A_ODR_100HZ = 0x03        // 100Hz
+} hscdtd008a_odr_enum;
+
+
+#define HSCDTD008A_RES_DEFAULT          (HSCDTD008A_RES_14BIT)
+#define HSCDTD008A_ODR_DEFAULT          (HSCDTD008A_ODR_20HZ)
+#define HSCDTD008A_SENSITIVITY          (0.150f)           
+
+// å…¨å±€å˜é‡å£°æ˜Ž
+extern int16 hscdtd008a_mag_x;         // Xè½´åœ°ç£åŽŸå§‹æ•°æ®
+extern int16 hscdtd008a_mag_y;         // Yè½´åœ°ç£åŽŸå§‹æ•°æ®
+extern int16 hscdtd008a_mag_z;         // Zè½´åœ°ç£åŽŸå§‹æ•°æ®
+extern int16 hscdtd008a_temp;          // æ¸©åº¦åŽŸå§‹æ•°æ®ï¼ˆå•ä½ï¼šâ„ƒï¼‰
+extern float hscdtd008a_mag_x_uT;      // Xè½´åœ°ç£ç‰©ç†å€¼ï¼ˆå•ä½ï¼šÎ¼Tï¼‰
+extern float hscdtd008a_mag_y_uT;      // Yè½´åœ°ç£ç‰©ç†å€¼ï¼ˆå•ä½ï¼šÎ¼Tï¼‰
+extern float hscdtd008a_mag_z_uT;      // Zè½´åœ°ç£ç‰©ç†å€¼ï¼ˆå•ä½ï¼šÎ¼Tï¼‰
+extern float hscdtd008a_temp_c;        // æ¸©åº¦ç‰©ç†å€¼ï¼ˆå•ä½ï¼šâ„ƒï¼‰
+
+// åŸºç¡€å‡½æ•°å£°æ˜Ž
+uint8 hscdtd008a_init(void);                    // åˆå§‹åŒ–ä¼ æ„Ÿå™¨
+uint8 hscdtd008a_get_mag(void);                 // èŽ·å–ä¸‰è½´åœ°ç£æ•°æ®
+void hscdtd008a_get_temp(void);                // èŽ·å–æ¸©åº¦æ•°æ®
+uint8 hscdtd008a_self_test(void);              // ä¼ æ„Ÿå™¨è‡ªæ£€
+void hscdtd008a_offset_calibrate(void);         // åç§»æ ¡å‡†ï¼ˆForceæ¨¡å¼ä¸‹ï¼‰
+
+// æ‹“å±•å‡½æ•°å®å®šä¹‰ï¼ˆç‰©ç†å€¼è½¬æ¢ï¼‰
+#define hscdtd008a_mag_transition(mag_val)  ((float)(mag_val) * HSCDTD008A_SENSITIVITY)
+#define hscdtd008a_temp_transition(temp_val) ((float)(temp_val))  
+
+#endif /* CODE_CJMCU_008_H_ */

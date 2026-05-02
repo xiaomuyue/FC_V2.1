@@ -33,11 +33,28 @@
 #define YAW_CAR_ALIGN_CENTER_DEG    (90.0f)
 // 视觉链路当前输出的车头角与机体同向目标相差 180 度，这里在控制侧补偿回来。
 #define YAW_CAR_ALIGN_HEADING_OFFSET_DEG (180.0f)
-#define YAW_CAR_ALIGN_GAIN          (0.06f)
-#define YAW_CAR_ALIGN_STEP_LIMIT_DEG (0.70f)
-#define TRACK_VX_PIXEL_TO_VEL_GAIN  (0.022f)
-#define TRACK_VY_PIXEL_TO_VEL_GAIN  (0.042f)
-#define TRACK_CMD_LIMIT_MPS         (1.5f)
+// 对齐环路带宽要明显低于偏航 PID 与车头滤波的带宽，避免在车方向附近震荡。
+#define YAW_CAR_ALIGN_GAIN          (0.020f)
+// 单步对齐速率上限：0.30°/10ms ≈ 30°/s，配合较低增益避免冲过对齐目标。
+#define YAW_CAR_ALIGN_STEP_LIMIT_DEG (0.30f)
+// 软死区抑制 int16 量化噪声引起的小幅抖动；±1.5° 内不再修正 yaw_setpoint。
+#define YAW_CAR_ALIGN_DEADBAND_DEG   (1.5f)
+#define TRACK_VX_PIXEL_TO_VEL_GAIN  (0.035f)
+#define TRACK_VY_PIXEL_TO_VEL_GAIN  (0.055f)
+// 限幅必须 ≥ 期望最大车速，否则飞机被硬封顶在该值，永远追不上更快的车。
+#define TRACK_CMD_LIMIT_MPS         (3.5f)
+// 像素误差积分增益：补偿"匀速车造成的稳态尾随像素误差"。Ki/Kp ≈ 0.10 给慢慢消除尾随。
+// 数值偏小是为了"在车上方"零误差工况下，I 不会把检测噪声慢慢累积成姿态偏置。
+#define TRACK_VX_PIXEL_INT_GAIN     (0.004f)
+#define TRACK_VY_PIXEL_INT_GAIN     (0.006f)
+// I 项最大贡献：限制 I 单独输出的速度，避免大误差/失联引起的积分饱和过冲。
+#define TRACK_INT_LIMIT_MPS         (0.4f)
+// 视觉失联时积分衰减系数：每 10ms 保留 90%，约 0.1 秒时间常数，避免重新看到车后留过期偏置。
+#define TRACK_INT_DECAY             (0.90f)
+// 像素误差软死区：相机检测有 ±2-5 px 抖动，零误差附近会被高增益放大成姿态高频抖。
+// 死区内 eff_error = 0；超出后用 (error - 死区) 做比例，保证大误差段连续可微、跟车响应不变。
+#define TRACK_PIXEL_DEADBAND_X      (4.0f)
+#define TRACK_PIXEL_DEADBAND_Y      (3.0f)
 // PMW3901安装方向映射：默认 body_forward <- delta_y, body_right <- delta_x
 #define FLOW_FWD_SIGN                (+1.0f)
 #define FLOW_RIGHT_SIGN              (+1.0f)
@@ -60,7 +77,7 @@ int16 F_right_control = 0 ;
 int16 B_left_control  = 0;
 int16 B_right_control =  0;
 
-volatile int16 Base_throttle = 5700;
+volatile int16 Base_throttle =6100;
 int16 Base_T = 5700;
 volatile int16 throttle_out = 0;
 volatile int16 altitude_setpoint_mm = ALTITUDE_HOLD_TARGET_MM;
@@ -104,6 +121,9 @@ volatile float uart_world_x_m_dbg = 0.0f;
 volatile float uart_world_y_m_dbg = 0.0f;
 volatile uint8 uart_world_coord_valid_dbg = 0u;
 static uint8 target_track_near_light = 0u;
+// 跟车 P-I 控制器的像素误差积分器（单位：px·s），P 部分仍由 TRACK_V*_PIXEL_TO_VEL_GAIN 直接乘像素误差。
+static float track_err_x_int = 0.0f;
+static float track_err_y_int = 0.0f;
 static float yaw_wrap_error_deg(float target_deg, float current_deg);
 static float PID_Get_Yaw_Angle(PID_TypeDef *pid, float ref_deg, float fdb_deg);
 static int16 flow_deadzone_i16(int16 value, int16 threshold);
@@ -236,12 +256,12 @@ void control_PID_Init (){
     Y_Pos_PID.Kd = 0.0f;
     Y_Pos_PID.output_limit = 0.8f;
     Y_Pos_PID.integral_limit = 0.3f;
-    X_Vel_PID.Kp = 0.6f;
+    X_Vel_PID.Kp = 0.7f;
     X_Vel_PID.Ki = 0.06f;
     X_Vel_PID.Kd = 0.1f;
     X_Vel_PID.output_limit = FLOW_CMD_LIMIT_DEG;
     X_Vel_PID.integral_limit = 1.5f;
-    Y_Vel_PID.Kp = 0.6f;
+    Y_Vel_PID.Kp = 0.7f;
     Y_Vel_PID.Ki = 0.06f;
     Y_Vel_PID.Kd = 0.1f;
     Y_Vel_PID.output_limit = FLOW_CMD_LIMIT_DEG;
@@ -605,6 +625,8 @@ void XY_Hold_Reset(void)
     flight_fsm_state = FLIGHT_FSM_INIT_HOLD;
     search_sub_state = SEARCH_SUB_RETURN_CENTER;
     target_track_near_light = 0u;
+    track_err_x_int = 0.0f;
+    track_err_y_int = 0.0f;
     track_vx_cmd_dbg = 0.0f;
     track_vy_cmd_dbg = 0.0f;
     center_vx_cmd_dbg = 0.0f;
@@ -619,6 +641,13 @@ float X_get_P =0;
 float Y_get_P =0;
 
 #define VEL_2_S_alpha  1.0f
+// Path B（速度→姿态反馈注入）阻尼系数；与 X_Vel_PID/Y_Vel_PID 形成第二条速度阻尼路径，
+// 数值过大会和 Path A（角度环 + 速度环）打架，导致 1-3 Hz 低频摆动 + 慢漂移。
+// 调小到 0.1 让 Path B 仅做轻微阻尼贡献，主导权回到标准级联控制。
+#define VEL_2_PITCH_DAMP_GAIN   (0.1f)
+#define VEL_2_ROLL_DAMP_GAIN    (0.1f)
+// 注入到角度反馈的最大幅值，与角度 trim 同量级即可，避免角度环被速度阻尼"绑架"。
+#define VEL_2_DAMP_LIMIT_DEG    (1.0f)
 
 float error_x =  0;
 float error_y = 0;
@@ -890,6 +919,19 @@ void XY_Hold_Update_5ms(const XY_Hold_Snapshot_t *snapshot)
         yaw_align_err = yaw_wrap_error_deg((float)cam_ctrl->car_heading_deg
                                            + YAW_CAR_ALIGN_HEADING_OFFSET_DEG,
                                            YAW_CAR_ALIGN_CENTER_DEG);
+        // 软死区：±YAW_CAR_ALIGN_DEADBAND_DEG 内不修正 yaw_setpoint，超出后只用越界部分做比例。
+        if(yaw_align_err > YAW_CAR_ALIGN_DEADBAND_DEG)
+        {
+            yaw_align_err -= YAW_CAR_ALIGN_DEADBAND_DEG;
+        }
+        else if(yaw_align_err < -YAW_CAR_ALIGN_DEADBAND_DEG)
+        {
+            yaw_align_err += YAW_CAR_ALIGN_DEADBAND_DEG;
+        }
+        else
+        {
+            yaw_align_err = 0.0f;
+        }
         yaw_align_step = flow_limitf(yaw_align_err * YAW_CAR_ALIGN_GAIN,
                                      -YAW_CAR_ALIGN_STEP_LIMIT_DEG,
                                      YAW_CAR_ALIGN_STEP_LIMIT_DEG);
@@ -898,8 +940,45 @@ void XY_Hold_Update_5ms(const XY_Hold_Snapshot_t *snapshot)
 
     error_x = center_x - x;
     error_y = center_y - y;
-    track_vx_cmd = -TRACK_VX_PIXEL_TO_VEL_GAIN * error_x;
-    track_vy_cmd = -TRACK_VY_PIXEL_TO_VEL_GAIN * error_y;
+
+    // 软死区：±TRACK_PIXEL_DEADBAND 内的小误差视为 0（不进 P 也不进 I）；
+    // 外侧用 (error - 死区) 当有效误差，保证大误差段比例响应跟原来一样、连续可微。
+    {
+        float eff_x = error_x;
+        float eff_y = error_y;
+        if(eff_x >  TRACK_PIXEL_DEADBAND_X)      eff_x -= TRACK_PIXEL_DEADBAND_X;
+        else if(eff_x < -TRACK_PIXEL_DEADBAND_X) eff_x += TRACK_PIXEL_DEADBAND_X;
+        else                                     eff_x  = 0.0f;
+        if(eff_y >  TRACK_PIXEL_DEADBAND_Y)      eff_y -= TRACK_PIXEL_DEADBAND_Y;
+        else if(eff_y < -TRACK_PIXEL_DEADBAND_Y) eff_y += TRACK_PIXEL_DEADBAND_Y;
+        else                                     eff_y  = 0.0f;
+
+        if(car_vision_ok)
+        {
+            // 看到车：累积有效像素误差积分，用于抵消"匀速车造成的稳态尾随像素误差"。
+            // 注意是 eff_x/eff_y 而不是原始 error，让积分器在死区内冻结而不是慢慢累计噪声。
+            track_err_x_int += eff_x * FLOW_LOOP_DT;
+            track_err_y_int += eff_y * FLOW_LOOP_DT;
+            {
+                // 把积分本身限幅，使 I 项最大贡献等于 TRACK_INT_LIMIT_MPS，避免突发大误差/失联导致积分饱和过冲。
+                const float ix_max = TRACK_INT_LIMIT_MPS / TRACK_VX_PIXEL_INT_GAIN;
+                const float iy_max = TRACK_INT_LIMIT_MPS / TRACK_VY_PIXEL_INT_GAIN;
+                LIMIT(track_err_x_int, -ix_max, ix_max);
+                LIMIT(track_err_y_int, -iy_max, iy_max);
+            }
+        }
+        else
+        {
+            // 失联时让积分按 TRACK_INT_DECAY 系数缓慢衰减；不立即清零是为了短暂遮挡后能快速续上。
+            track_err_x_int *= TRACK_INT_DECAY;
+            track_err_y_int *= TRACK_INT_DECAY;
+        }
+
+        track_vx_cmd = -TRACK_VX_PIXEL_TO_VEL_GAIN * eff_x
+                     - TRACK_VX_PIXEL_INT_GAIN * track_err_x_int;
+        track_vy_cmd = -TRACK_VY_PIXEL_TO_VEL_GAIN * eff_y
+                     - TRACK_VY_PIXEL_INT_GAIN * track_err_y_int;
+    }
     LIMIT((track_vx_cmd),  -TRACK_CMD_LIMIT_MPS, +TRACK_CMD_LIMIT_MPS);
     LIMIT((track_vy_cmd),  -TRACK_CMD_LIMIT_MPS, +TRACK_CMD_LIMIT_MPS);
     track_vx_cmd_dbg = track_vx_cmd;
@@ -923,15 +1002,15 @@ void XY_Hold_Update_5ms(const XY_Hold_Snapshot_t *snapshot)
     X_get_P = 0.0f;
     if(X_get_V == 0.0f)
     {
-        X_get_P = (VEL_2_S_alpha - 0.3) * xy_state.forward_vel_mps;
-        LIMIT((X_get_P),  -3.5f, +3.5f);
+        X_get_P = VEL_2_PITCH_DAMP_GAIN * xy_state.forward_vel_mps;
+        LIMIT((X_get_P),  -VEL_2_DAMP_LIMIT_DEG, +VEL_2_DAMP_LIMIT_DEG);
     }
 
     Y_get_P = 0.0f;
     if(Y_get_V == 0.0f)
     {
-        Y_get_P = VEL_2_S_alpha * xy_state.right_vel_mps;
-        LIMIT((Y_get_P),  -3.5f, +3.5f);
+        Y_get_P = VEL_2_ROLL_DAMP_GAIN * xy_state.right_vel_mps;
+        LIMIT((Y_get_P),  -VEL_2_DAMP_LIMIT_DEG, +VEL_2_DAMP_LIMIT_DEG);
     }
 
     target_buzzer_mode = fsm_output.target_buzzer_mode;

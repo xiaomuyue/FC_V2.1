@@ -216,7 +216,7 @@ static int is_reflective(Blob_t blob);
 static float calc_contrast(Blob_t blob);
 static Blob_t find_beacon_blob(void);
 static CarLightResult_t find_car_light_target(void);
-static void write_shared_data(const Blob_t *beacon, const CarLightResult_t *car);
+static void write_shared_data(const Blob_t *beacon);
 static float calc_nihe_y(const Blob_t *blob);
 static void calculate_gaussian_kernel(void);
 static void gaussian_blur(unsigned char input[MT9V03X_H][MT9V03X_W], unsigned char output[MT9V03X_H][MT9V03X_W]);
@@ -298,6 +298,8 @@ void cam_detect_step(void)
 {
     uint16 y = 180;
 
+    // 只保留信标识别：每帧开始都清空车灯结果，后续不再运行车灯/V灯识别链路。
+    memset(&cam_sm.car, 0, sizeof(cam_sm.car));
     cam_sm.max_px = 0u;
     cam_sm.bin_cnt = 0u;
     cam_sm.beacon_blob_count = 0u;
@@ -311,7 +313,7 @@ void cam_detect_step(void)
     if(mt9v03x_finish_flag)
     {
         SCB_InvalidateDCache_by_Addr(mt9v03x_image[0], MT9V03X_H*MT9V03X_W);
-        memcpy((uint8*)img_work,mt9v03x_image,MT9V03X_H*MT9V03X_W);//閸樼喎娴橀崓锟?
+        memcpy((uint8*)img_work,mt9v03x_image,MT9V03X_H*MT9V03X_W);// 复制摄像头图像到工作缓冲区
         mt9v03x_finish_flag = 0; 
         cam_frame_seen = 1u;
         cam_processed_frame_cnt++;
@@ -331,21 +333,11 @@ void cam_detect_step(void)
     cam_sm.beacon_blob_count = (label_count > 1) ? (uint16)(label_count - 1) : 0u;
     cam_sm.beacon = find_beacon_blob();
 
-    // 第二条链路使用更高阈值提取车灯亮点，再做近邻合并和 PCA 朝向估计。
-    // cam_sm.car_threshold = calc_car_bin_threshold(cam_sm.max_px);   
-    // cam_sm.car_bin_cnt = count_binary_pixels(cam_sm.car_threshold, 0u, CAM_IMG_H);
-    img_to_binary_rows(CAM_SM_CAR_THRESHOOOLD, 0u, CAM_IMG_H);
-  // gaussian_blur(img_bin, img_blur_src);
-    reset_labels();
-    first_pass_rows_car(0u, CAM_IMG_H);
-    second_pass_begin();
-    second_pass_rows(0u, CAM_IMG_H);
-    second_pass_finalize();
-    //cam_sm.car.blob = blob_find_largest_in_array();
-    cam_sm.car = find_car_light_target();
+    // 车灯识别链路已删除：这里不再做高阈值车灯二值化、连通域和PCA朝向估计。
     detect_seq++;
 
-    write_shared_data(&cam_sm.beacon, &cam_sm.car);
+    // 只发布信标结果，车灯输出在write_shared_data()中统一清零。
+    write_shared_data(&cam_sm.beacon);
     
     ips200_show_gray_image(DISP_IMG_X, DISP_IMG_Y,
                                (const uint8 *)img_bin,
@@ -357,14 +349,7 @@ void cam_detect_step(void)
     {
         draw_crosshair_local((int16)cam_sm.beacon.x_centroid, (int16)cam_sm.beacon.y_centroid, RGB565_RED);
     }
-    if(cam_sm.car.valid)
-    {
-        draw_crosshair_local((int16)cam_sm.car.blob.x_centroid, (int16)cam_sm.car.blob.y_centroid, RGB565_GREEN);
-          draw_heading_local((int16)cam_sm.car.blob.x_centroid, (int16)cam_sm.car.blob.y_centroid,
-                           cam_sm.car.dir_x, cam_sm.car.dir_y, RGB565_YELLOW);
-        
-    //ips200_draw_line((int16)cam_sm.car.blob.x_centroid, (int16)cam_sm.car.blob.y_centroid, (int16)x1, (int16)y1, RGB565_YELLOW);
-    }
+    // 车灯识别已关闭：不再绘制车灯中心和车头朝向，只显示信标十字。
     
     ips200_show_string(0, y, "B:");
     ips200_show_int(16, y, cam_sm.beacon.x_centroid, 3);
@@ -375,23 +360,8 @@ void cam_detect_step(void)
     ips200_show_string(156, y, "P:");
     ips200_show_int(172, y, cam_sm.beacon_pass_count, 3);
 
-    y += 20;
-    ips200_show_string(0, y, "C:");
-    ips200_show_int(16, y, cam_sm.car.blob.x_centroid, 3);
-    ips200_show_string(48, y, ",");
-    ips200_show_int(56, y, cam_sm.car.blob.y_centroid, 3);
-    ips200_show_string(96, y, "A:");
-    ips200_show_int(112, y, cam_sm.car.blob.area, 4);
-    ips200_show_string(156, y, "P:");
-    ips200_show_int(172, y, cam_sm.car_pass_count, 3);
+    // LCD调试界面只显示信标B，不再显示车灯C。
 
-    // y += 20;
-    // ips200_show_string(0, y, "HDG:");     
-    // ips200_show_int(32, y, cam_sm.car.heading_deg, 4);   // 显示车灯朝向角度，单位为度
-    // ips200_show_string(88, y, "EL:");
-    // ips200_show_int(112, y, cam_sm.car.err_long_px, 4);  // 显示车灯纵向误差，单位为像素
-    // ips200_show_string(152, y, "ET:");
-    // ips200_show_int(176, y, cam_sm.car.err_lat_px, 4);   // 显示车灯横向误差，单位为像素
                            
   }
 
@@ -475,7 +445,7 @@ static void cam_sm_publish_result(void)
     }
 
     detect_seq++;
-    write_shared_data(&cam_sm.beacon, &cam_sm.car);
+    write_shared_data(&cam_sm.beacon);
 }
 
 static void img_to_binary_rows(uint8 threshold, uint16 row_begin, uint16 row_end)
@@ -592,7 +562,7 @@ static void calculate_gaussian_kernel() {
         }
     }
 
-    // 褰掍竴鍖?
+    // 归一化
     for (i = 0; i < GAUSSIAN_KERNEL_SIZE; i++) {
         for (j = 0; j < GAUSSIAN_KERNEL_SIZE; j++) {
             gaussian_kernel[i][j] /= sum;
@@ -2128,7 +2098,7 @@ static Blob_t find_beacon_blob(void)
     return best;
 }
 
-static void write_shared_data(const Blob_t *beacon, const CarLightResult_t *car)
+static void write_shared_data(const Blob_t *beacon)
 {
     cam_shared_data.dbg_max_pixel = cam_sm.max_px;
     cam_shared_data.dbg_avg_pixel = calc_avg_brightness();
@@ -2137,10 +2107,11 @@ static void write_shared_data(const Blob_t *beacon, const CarLightResult_t *car)
     cam_shared_data.dbg_blob_count = cam_sm.beacon_blob_count;
     cam_shared_data.dbg_pass_count = cam_sm.beacon_pass_count;
     cam_shared_data.dbg_beacon_threshold = BEACON_BIN_THRESHOLD;
-    cam_shared_data.dbg_car_threshold = CAM_SM_CAR_THRESHOOOLD;
-    cam_shared_data.dbg_car_bin_count = cam_sm.car_bin_cnt;
-    cam_shared_data.dbg_car_blob_count = cam_sm.car_blob_count;
-    cam_shared_data.dbg_car_pass_count = cam_sm.car_pass_count;
+    // 车灯识别已删除：共享内存中的车灯调试量统一清零，只发布信标数据。
+    cam_shared_data.dbg_car_threshold = 0u;
+    cam_shared_data.dbg_car_bin_count = 0u;
+    cam_shared_data.dbg_car_blob_count = 0u;
+    cam_shared_data.dbg_car_pass_count = 0u;
 
     if((NULL != beacon) && (beacon->area > 0))
     {
@@ -2186,67 +2157,15 @@ static void write_shared_data(const Blob_t *beacon, const CarLightResult_t *car)
         cam_shared_data.avg_brightness = 0u;
     }
 
-    if((NULL != car) && car->valid)
-    {
-        float wrapped_diff = 0.0f;
-
-        if(car_filter_inited)
-        {
-            car_cx_filtered = (uint16)((float)car_cx_filtered * CAR_CENTROID_FILTER_ALPHA
-                             + (float)car->blob.x_centroid * (1.0f - CAR_CENTROID_FILTER_ALPHA));
-            car_cy_filtered = (uint16)((float)car_cy_filtered * CAR_CENTROID_FILTER_ALPHA
-                             + (float)car->blob.y_centroid * (1.0f - CAR_CENTROID_FILTER_ALPHA));
-
-            wrapped_diff = car->heading_rad - car_heading_filtered;  // 处理角度周期性，确保差值在 (-π, π] 范围内，避免滤波器在周期边界处产生大跳变。
-            while(wrapped_diff > 3.1415926f)
-            {
-                wrapped_diff -= 6.2831852f;
-            }
-            while(wrapped_diff < -3.1415926f)
-            {
-                wrapped_diff += 6.2831852f;
-            }
-            car_heading_filtered += (1.0f - CAR_HEADING_FILTER_ALPHA) * wrapped_diff;
-        }
-        else
-        {
-            car_cx_filtered = car->blob.x_centroid;
-            car_cy_filtered = car->blob.y_centroid;
-            car_heading_filtered = car->heading_rad;
-            car_filter_inited = 1u;
-        }
-
-        while(car_heading_filtered > 3.1415926f)
-        {
-            car_heading_filtered -= 6.2831852f;
-        }
-        while(car_heading_filtered < -3.1415926f)
-        {
-            car_heading_filtered += 6.2831852f;
-        }
-
-        cam_shared_data.car_cx = (int16)car_cx_filtered;
-        cam_shared_data.car_cy = (int16)car_cy_filtered;
-        cam_shared_data.car_area = (uint16)car->blob.area;
-        cam_shared_data.car_valid = 1u;
-        cam_shared_data.car_heading_deg = round_to_i16(car_heading_filtered * RAD_TO_DEG_LOCAL);
-        cam_shared_data.car_dir_x_q10 = round_to_i16(cosf(car_heading_filtered) * DIR_Q10_SCALE);
-        cam_shared_data.car_dir_y_q10 = round_to_i16(sinf(car_heading_filtered) * DIR_Q10_SCALE);
-        cam_shared_data.car_err_long_px = car->err_long_px;
-        cam_shared_data.car_err_lat_px = car->err_lat_px;
-    }
-    else
-    {
-        cam_shared_data.car_cx = 0;
-        cam_shared_data.car_cy = 0;
-        cam_shared_data.car_area = 0u;
-        cam_shared_data.car_valid = 0u;
-        cam_shared_data.car_heading_deg = 0;
-        cam_shared_data.car_dir_x_q10 = 0;
-        cam_shared_data.car_dir_y_q10 = 0;
-        cam_shared_data.car_err_long_px = 0;
-        cam_shared_data.car_err_lat_px = 0;
-    }
+    cam_shared_data.car_cx = 0;
+    cam_shared_data.car_cy = 0;
+    cam_shared_data.car_area = 0u;
+    cam_shared_data.car_valid = 0u;
+    cam_shared_data.car_heading_deg = 0;
+    cam_shared_data.car_dir_x_q10 = 0;
+    cam_shared_data.car_dir_y_q10 = 0;
+    cam_shared_data.car_err_long_px = 0;
+    cam_shared_data.car_err_lat_px = 0;
 
     cam_shared_data.frame_seq = detect_seq;
     cam_shared_data.detect_running = 1u;

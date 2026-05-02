@@ -17,7 +17,7 @@
 #define CAM_IMG_CENTER_Y             (CAM_IMG_H / 2)
 
 // ========================= 信标检测参数 =========================
-#define BEACON_BIN_THRESHOLD         (170)
+#define BEACON_BIN_THRESHOLD         (115)
 #define GAUSSIAN_KERNEL_SIZE         (1)//3
 #define GAUSSIAN_SIGMA               (0.1f)//1.2
 

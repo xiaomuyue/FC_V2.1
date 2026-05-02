@@ -1477,10 +1477,22 @@
             <name>$PROJ_DIR$\..\..\code\UART_receiver.h</name>
         </file>
         <file>
+            <name>$PROJ_DIR$\..\..\code\UART_receiver_2.c</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\..\code\UART_receiver_2.h</name>
+        </file>
+        <file>
             <name>$PROJ_DIR$\..\..\code\UART_sender.c</name>
         </file>
         <file>
             <name>$PROJ_DIR$\..\..\code\UART_sender.h</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\..\code\UART_sender_2.c</name>
+        </file>
+        <file>
+            <name>$PROJ_DIR$\..\..\code\UART_sender_2.h</name>
         </file>
         <file>
             <name>$PROJ_DIR$\..\..\code\本文件夹作用.txt</name>

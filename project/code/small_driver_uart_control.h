@@ -14,15 +14,15 @@
 
 typedef struct
 {
-    uint8 send_data_buffer[11];                 // ���ͻ�������
+    uint8 send_data_buffer[11];                 // 发送数据缓冲区
 
-    uint8 receive_data_buffer[11];              // ���ջ�������
+    uint8 receive_data_buffer[11];              // 接收数据缓冲区
 
-    uint8 receive_data_count;                   // ���ռ���
+    uint8 receive_data_count;                   // 接收数据计数
 
-    uint8 sum_check_data;                       // У��λ
+    uint8 sum_check_data;                       // 校验位
 
-    int16 receive_speed_data[4];                // ���յ��ĵ���ٶ�����
+    int16 receive_speed_data[4];                // 接收到的电机速度数据
 
 }small_device_value_struct;
 
@@ -30,13 +30,13 @@ extern small_device_value_struct motor_value;
 
 
 
-void uart_control_callback(void);                                   // ��ˢ���� ���ڽ��ջص�����
+void uart_control_callback(void);                                   // 无刷驱动 串口接收回调函数
 
-void small_driver_set_duty(int16 motor_duty_1, int16 motor_duty_2, int16 motor_duty_3, int16 motor_duty_4);      // ��ˢ���� ���õ��ռ�ձ�
+void small_driver_set_duty(int16 motor_duty_1, int16 motor_duty_2, int16 motor_duty_3, int16 motor_duty_4);      // 无刷驱动 设置占空比
 
-void small_driver_get_speed(void);                                  // ��ˢ���� ��ȡ�ٶ���Ϣ
+void small_driver_get_speed(void);                                  // 无刷驱动 读取速度信息
 
-void small_driver_uart_init(void);                                  // ��ˢ���� ����ͨѶ��ʼ��
+void small_driver_uart_init(void);                                  // 无刷驱动 串口通讯初始化
 
 
 #endif

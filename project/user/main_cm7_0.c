@@ -27,7 +27,19 @@ typedef struct
     uint8 timeout_ticks;
 } air_car_uart_state_t;
 
+typedef struct
+{
+    float values[UART_RECEIVER_2_MAX_FLOAT_COUNT];
+    float rx_light_x;
+    float rx_light_y;
+    uint8 count;
+    uint8 rx_valid;
+    uint32 success_count;
+    uint32 error_count;
+} light_uart_state_t;
+
 static air_car_uart_state_t air_car_uart_state;
+static light_uart_state_t light_uart_state;
 
 static uint16 task_take_all(volatile uint16 *task_cnt)
 {
@@ -73,8 +85,8 @@ static void plane_car_uart_send_request(void)
         (float)flight_fsm_state,
         (float)cam_ctrl->target_cx,
         (float)cam_ctrl->target_cy,
-        (float)cam_ctrl->car_cx,
-        (float)cam_ctrl->car_cy,
+        light_uart_state.rx_light_x,   // 车灯X坐标：由串口2接收识别模块发送的数据。
+        light_uart_state.rx_light_y,   // 车灯Y坐标：由串口2接收识别模块发送的数据。
         0.0f,
         AIR_TO_CAR_TAIL_TAG
     };
@@ -113,6 +125,40 @@ static void plane_car_uart_poll_response(void)
     }
 }
 
+static void light_uart_poll_response(void)
+{
+    uint8 index = 0;
+
+    UART_receiver_task_2();
+
+    if(UART_receiver_2_frame_ready)
+    {
+        light_uart_state.count = UART_receiver_2_count;
+        for(index = 0; index < UART_receiver_2_count; index++)
+        {
+            light_uart_state.values[index] = UART_receiver_2_values[index];
+        }
+
+        // 串口2车灯坐标约定：识别模块发送的第0个float为X轴，第1个float为Y轴。
+        if(UART_receiver_2_count >= 2u)
+        {
+            light_uart_state.rx_light_x = UART_receiver_2_values[0];
+            light_uart_state.rx_light_y = UART_receiver_2_values[1];
+            light_uart_state.rx_valid = 1u;
+        }
+        else
+        {
+            // 收到的float数量不足2个，说明这一帧不能作为完整车灯坐标使用。
+            light_uart_state.rx_valid = 0u;
+        }
+
+        light_uart_state.success_count = UART_receiver_2_success_count;
+        light_uart_state.error_count = UART_receiver_2_error_count;
+
+        UART_receiver_clear_flag_2();
+    }
+}
+
 static void plane_car_uart_tick_10ms(void)
 {
     if(air_car_uart_state.awaiting_response)
@@ -146,20 +192,20 @@ int main(void)
     float mag_cal_norm_uT = 0.0f;
     uint32 mag_cal_sample_seq = 0u;
 
-    clock_init(SYSTEM_CLOCK_250M);      // 时锟斤拷锟斤拷锟矫硷拷系统锟斤拷始锟斤拷(锟斤拷乇锟斤拷锟�)
-   // debug_init();                       // 锟斤拷锟皆达拷锟节筹拷始锟斤拷
+    clock_init(SYSTEM_CLOCK_250M);      // 系统时钟初始化(使用250M主频)
+   // debug_init();                       // 调试串口初始化
 
-    // ========================= TOF 锟竭度硷拷 =========================
+    // ========================= TOF测距初始化 =========================
     dl1b_init();
 
-    // ========================= 锟斤拷幕锟斤拷始锟斤拷 =========================
+    // ========================= 屏幕显示初始化 =========================
 #if IPS200switch
     ips200_set_dir(IPS200_PORTAIT);
     ips200_set_color(RGB565_BLACK, RGB565_WHITE);
     ips200_init(IPS200_TYPE_SPI);
 #endif
 
-    // ========================= IMU 锟斤拷锟斤拷锟斤拷锟� =========================
+    // ========================= IMU磁力计初始化 =========================
     imu660ra_init();
     mag_sensor_ready = (0u == hscdtd008a_init()) ? 1u : 0u;
     if(!mag_sensor_ready)
@@ -167,18 +213,20 @@ int main(void)
         zf_log(0, "HSCDTD008A init failed, magnetic yaw correction disabled.");
     }
 
-    // ========================= PMW3901 锟斤拷锟斤拷 =========================
+    // ========================= PMW3901光流传感器初始化 =========================
     pmw3901_app_init();
 
-    // ========================= 锟斤拷锟竭达拷锟斤拷 =========================
+    // ========================= 通信外设初始化 =========================
     wireless_uart_init();
     Init_uart();
     vofa_dip_switch_init();
     buzzer_init();
     memset(&air_car_uart_state, 0, sizeof(air_car_uart_state));
     UART_receiver_init();
+    memset(&light_uart_state, 0, sizeof(light_uart_state));
+    UART_receiver_init_2();
 
-    // ========================= 锟斤拷时锟斤拷锟今触凤拷 =========================
+    // ========================= 定时器初始化 =========================
     pit_ms_init(PIT_CH0, CONTROL_LOOP_PERIOD_MS);
     pit_ms_init(PIT_CH2, 10);
     pit_ms_init(PIT_CH10, 10);
@@ -190,7 +238,7 @@ int main(void)
     pit_ms_init(PIT_CH12, 50);
 #endif
 
-    // ========================= 锟斤拷锟斤拷锟斤拷锟斤拷锟絇ID =========================
+    // ========================= 小驱动串口设备ID初始化 =========================
     small_driver_uart_init();
 
     control_PID_Init();
@@ -208,6 +256,7 @@ int main(void)
         uint8 flow_ready = 0u;
 
         plane_car_uart_poll_response();
+        light_uart_poll_response();
    
 #if USE_PMW3901
         pending = task_take_all(&g_task_xy_hold_cnt);
@@ -432,10 +481,12 @@ int main(void)
                 case VOFA_VIEW_CAM_TRACK:
                 {
                     SCB_CleanInvalidateDCache_by_Addr(&cam_shared_data, sizeof(cam_shared_data));
+                    // VOFA显示修改：第3、4路原来显示X_get_V/Y_get_V，现在改为显示串口2收到的车灯X/Y坐标。
+                    // 第5、6路仍然保留X_get_P/Y_get_P，用来观察原来的信标相关数据。
                     JustFloat_Test_seven((float)cam_shared_data.target_cx,
                                          (float)cam_shared_data.target_cy,
-                                         (float)X_get_V,
-                                         (float)Y_get_V,
+                                         light_uart_state.rx_light_x,
+                                         light_uart_state.rx_light_y,
                                          (float)X_get_P,
                                          (float)Y_get_P,
                                          (float)cam_shared_data.detect_running);
