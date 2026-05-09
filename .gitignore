@@ -11,3 +11,9 @@ project/iar/project_config/build/
 project/iar/project_config/Debug_m7_0/
 project/iar/project_config/Debug_m7_1/
 project/iar/project_config/settings/
+
+.omx/
+.opencode/
+opencode.jsonc
+project/code.zip
+project/code/_backup_v21_cam/

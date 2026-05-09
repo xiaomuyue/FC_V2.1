@@ -1,0 +1,49 @@
+建议用户需要添加自己的代码文件的时候，将文件存放在CODE文件夹下
+不要再创建子文件夹，直接将代码文件放在CODE文件夹里面就行
+然后工程里面添加文件即可编译
+
+============================================================
+2026-05-07: 车灯检测从纵向调整为横向
+============================================================
+
+背景：
+  原车灯为车体上纵向放置的直线亮斑，PCA 主方向接近图像 Y 轴。
+  现车灯改为横向放置（接近图像 X 轴），需将相机检测代码从"偏好 Y 轴"
+  翻转为"偏好 X 轴"。
+
+改动清单：
+
+1. 宏 CAR_LINE_MAX_Y_ANGLE_DEG → CAR_LINE_MAX_AXIS_ANGLE_DEG (L114)
+   - 原意：直线灯与 Y 轴最大夹角 80°，即只接受接近纵向的直线。
+   - 改动：配合 calc_camera_y_heading_deg() 参考轴变更，现在变为偏离
+     X 轴的最大角度，拒绝接近纵向的亮斑。
+
+2. CAR_GROUP_MIN_WIDTH / CAR_GROUP_MIN_HEIGHT 对调 (L105-106)
+   - 原值：MIN_WIDTH=1, MIN_HEIGHT=3（纵向灯高瘦）
+   - 新值：MIN_WIDTH=3, MIN_HEIGHT=1（横向灯矮宽）
+   - 理由：横向灯的 X 方向跨度是主方向，高度方向变得很窄。
+
+3. PCA 方向归一化：uy>=0 → ux>=0 (calc_car_group_pca 约 L1841)
+   - 原逻辑：强制方向向量指向图像 Y 正方向（向下），避免纵向灯 180°翻转。
+   - 新逻辑：强制方向向量指向图像 X 正方向（向右），避免横向灯 180°翻转。
+   - 改动：(uy<0 || (uy≈0 && ux<0)) → (ux<0 || (ux≈0 && uy<0))
+
+4. calc_camera_y_heading_deg() 参考轴旋转 90° (约 L2074)
+   - 原公式：atan2f(dir_x, dir_y)，0° 对应平行于 Y 轴（纵向）。
+   - 新公式：atan2f(dir_y, dir_x)，0° 对应平行于 X 轴（横向）。
+   - 效果：car_heading_filtered 语义不变（0°=灯正对前方无偏转，
+     正值=顺时针偏转），只是参考的灯条方向从纵向变为横向。
+   - 同时更新了函数内部注释。
+
+5. 顶部注释更新 (L81)
+   - "纵向直线亮斑" → "横向直线亮斑"
+
+无需改动的部分及原因：
+  - PCA 协方差矩阵计算：方向无关，自动适应。
+  - CAR_LINE_MAX_WIDTH_SPAN / CAR_LINE_MAX_WIDTH_RATIO：副轴跨度判断
+    逻辑是方向无关的，横向灯自动适用。
+  - 评分函数 calc_car_group_score()：角度惩罚项 angle_y_abs 因
+    calc_camera_y_heading_deg 参考轴变更而自动适配——现在惩罚的是偏离
+    X 轴（横向）的角度，无需修改公式。
+  - car_heading_filtered 的 EMA 滤波：角度 wrap-around 处理通用。
+  - CAR_HEADING_FILTER_ALPHA / CAR_CENTROID_FILTER_ALPHA：滤波系数不变。

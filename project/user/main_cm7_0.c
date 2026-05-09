@@ -11,6 +11,7 @@
 #define CAR_TO_AIR_TAIL_TAG        (4102.0f)
 #define AIR_TO_CAR_PAYLOAD_COUNT    (8u)
 #define CAR_TO_AIR_PAYLOAD_COUNT    (4u)
+#define LIGHT_UART_PAYLOAD_COUNT     (3u)
 #define AIR_CAR_UART_TIMEOUT_TICKS  (5u)
 
 #pragma location = FLIGHT_SHARED_MEM_ADDR
@@ -32,6 +33,7 @@ typedef struct
     float values[UART_RECEIVER_2_MAX_FLOAT_COUNT];
     float rx_light_x;
     float rx_light_y;
+    float heading_rad;
     uint8 count;
     uint8 rx_valid;
     uint32 success_count;
@@ -139,16 +141,17 @@ static void light_uart_poll_response(void)
             light_uart_state.values[index] = UART_receiver_2_values[index];
         }
 
-        // 串口2车灯坐标约定：识别模块发送的第0个float为X轴，第1个float为Y轴。
-        if(UART_receiver_2_count >= 2u)
+        // UART2 light frame: values[0]=x, values[1]=y, values[2]=heading_rad.
+        if(UART_receiver_2_count >= LIGHT_UART_PAYLOAD_COUNT)
         {
             light_uart_state.rx_light_x = UART_receiver_2_values[0];
             light_uart_state.rx_light_y = UART_receiver_2_values[1];
+            light_uart_state.heading_rad = UART_receiver_2_values[2];
             light_uart_state.rx_valid = 1u;
         }
         else
         {
-            // 收到的float数量不足2个，说明这一帧不能作为完整车灯坐标使用。
+            // Not enough floats for a complete x/y/heading_rad frame.
             light_uart_state.rx_valid = 0u;
         }
 
@@ -481,12 +484,13 @@ int main(void)
                 case VOFA_VIEW_CAM_TRACK:
                 {
                     SCB_CleanInvalidateDCache_by_Addr(&cam_shared_data, sizeof(cam_shared_data));
-                    // VOFA显示修改：第3、4路原来显示X_get_V/Y_get_V，现在改为显示串口2收到的车灯X/Y坐标。
-                    // 第5、6路仍然保留X_get_P/Y_get_P，用来观察原来的信标相关数据。
-                    JustFloat_Test_seven((float)cam_shared_data.target_cx,
+                    // VOFA显示：第3、4路显示串口2收到的车灯X/Y坐标，第5路显示heading_rad。
+                    // 第6、7路保留X_get_P/Y_get_P，用来观察原来的信标相关数据。
+                    JustFloat_Test_eight((float)cam_shared_data.target_cx,
                                          (float)cam_shared_data.target_cy,
                                          light_uart_state.rx_light_x,
                                          light_uart_state.rx_light_y,
+                                         light_uart_state.heading_rad,
                                          (float)X_get_P,
                                          (float)Y_get_P,
                                          (float)cam_shared_data.detect_running);
